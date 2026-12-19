@@ -22,6 +22,8 @@ import javax.annotation.Nullable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 
 import static org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.getJsonPostResponse;
 import static org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.getTextFromObject;
@@ -120,21 +122,6 @@ public class YoutubeCommentsExtractor extends CommentsExtractor {
         } catch (final ParsingException e) {
             return null;
         }
-    }
-
-    @Nonnull
-    private JsonObject getMutationPayloadFromEntityKey(@Nonnull final JsonArray mutations,
-                                                       @Nonnull final String commentKey)
-            throws ParsingException {
-        return mutations.stream()
-                .filter(JsonObject.class::isInstance)
-                .map(JsonObject.class::cast)
-                .filter(mutation -> commentKey.equals(
-                        mutation.getString("entityKey")))
-                .findFirst()
-                .orElseThrow(() -> new ParsingException(
-                        "Could not get comment entity payload mutation"))
-                .getObject("payload");
     }
 
     @Nonnull
@@ -268,6 +255,15 @@ public class YoutubeCommentsExtractor extends CommentsExtractor {
         final JsonArray mutations = jsonObject.getObject("frameworkUpdates")
                 .getObject("entityBatchUpdate")
                 .getArray("mutations");
+        // Each view model references multiple entities. Index them once for the whole page.
+        final Map<String, JsonObject> payloads = new HashMap<>();
+        for (final Object entry : mutations) {
+            if (entry instanceof JsonObject) {
+                final JsonObject mutation = (JsonObject) entry;
+                payloads.putIfAbsent(mutation.getString("entityKey"),
+                        mutation.getObject("payload"));
+            }
+        }
         final String videoUrl = getUrl();
         final TimeAgoParser timeAgoParser = getTimeAgoParser();
 
@@ -276,11 +272,11 @@ public class YoutubeCommentsExtractor extends CommentsExtractor {
                 continue;
             }
 
-            collectCommentItem(mutations, (JsonObject) o, collector, videoUrl, timeAgoParser);
+            collectCommentItem(payloads, (JsonObject) o, collector, videoUrl, timeAgoParser);
         }
     }
 
-    private void collectCommentItem(@Nonnull final JsonArray mutations,
+    private void collectCommentItem(@Nonnull final Map<String, JsonObject> payloads,
                                     @Nonnull final JsonObject content,
                                     @Nonnull final CommentsInfoItemsCollector collector,
                                     @Nonnull final String videoUrl,
@@ -297,12 +293,7 @@ public class YoutubeCommentsExtractor extends CommentsExtractor {
                         commentViewModel,
                         commentThreadRenderer.getObject("replies")
                                 .getObject("commentRepliesRenderer"),
-                        getMutationPayloadFromEntityKey(mutations,
-                                commentViewModel.getString("commentKey", ""))
-                                .getObject("commentEntityPayload"),
-                        getMutationPayloadFromEntityKey(mutations,
-                                commentViewModel.getString("toolbarStateKey", ""))
-                                .getObject("engagementToolbarStateEntityPayload"),
+                        payloads,
                         videoUrl,
                         timeAgoParser));
             } else if (commentThreadRenderer.has("comment")) {
@@ -319,12 +310,7 @@ public class YoutubeCommentsExtractor extends CommentsExtractor {
             collector.commit(new YoutubeCommentsEUVMInfoItemExtractor(
                     commentViewModel,
                     null,
-                    getMutationPayloadFromEntityKey(mutations,
-                            commentViewModel.getString("commentKey", ""))
-                            .getObject("commentEntityPayload"),
-                    getMutationPayloadFromEntityKey(mutations,
-                            commentViewModel.getString("toolbarStateKey", ""))
-                            .getObject("engagementToolbarStateEntityPayload"),
+                    payloads,
                     videoUrl,
                     timeAgoParser));
         } else if (content.has(COMMENT_RENDERER_KEY)) {

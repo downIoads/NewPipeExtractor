@@ -31,6 +31,16 @@ public final class CommentsInfoItemsCollector
             addError(e);
         }
         try {
+            resultItem.setCommentImages(extractor.getCommentImages());
+        } catch (final Exception e) {
+            addError(e);
+        }
+        try {
+            resultItem.setCommentEmojis(extractor.getCommentEmojis());
+        } catch (final Exception e) {
+            addError(e);
+        }
+        try {
             resultItem.setUploaderName(extractor.getUploaderName());
         } catch (final Exception e) {
             addError(e);

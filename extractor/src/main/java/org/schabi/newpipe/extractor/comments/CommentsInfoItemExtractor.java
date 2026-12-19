@@ -12,6 +12,7 @@ import org.schabi.newpipe.extractor.stream.StreamExtractor;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.List;
+import java.util.Map;
 
 public interface CommentsInfoItemExtractor extends InfoItemExtractor {
 
@@ -48,6 +49,18 @@ public interface CommentsInfoItemExtractor extends InfoItemExtractor {
     @Nonnull
     default Description getCommentText() throws ParsingException {
         return Description.EMPTY_DESCRIPTION;
+    }
+
+    /** Alternative sizes of the image attached below the comment, including animated images. */
+    @Nonnull
+    default List<Image> getCommentImages() throws ParsingException {
+        return List.of();
+    }
+
+    /** Inline custom emoji, keyed by their plain text shortcode in the comment. */
+    @Nonnull
+    default Map<String, List<Image>> getCommentEmojis() throws ParsingException {
+        return Map.of();
     }
 
     /**

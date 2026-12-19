@@ -9,12 +9,17 @@ import org.schabi.newpipe.extractor.stream.Description;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.List;
+import java.util.Map;
 
 public class CommentsInfoItem extends InfoItem {
 
     private String commentId;
     @Nonnull
     private Description commentText = Description.EMPTY_DESCRIPTION;
+    @Nonnull
+    private List<Image> commentImages = List.of();
+    @Nonnull
+    private Map<String, List<Image>> commentEmojis = Map.of();
     private String uploaderName;
     @Nonnull
     private List<Image> uploaderAvatars = List.of();
@@ -58,6 +63,24 @@ public class CommentsInfoItem extends InfoItem {
 
     public void setCommentText(@Nonnull final Description commentText) {
         this.commentText = commentText;
+    }
+
+    @Nonnull
+    public List<Image> getCommentImages() {
+        return commentImages;
+    }
+
+    public void setCommentImages(@Nonnull final List<Image> commentImages) {
+        this.commentImages = commentImages;
+    }
+
+    @Nonnull
+    public Map<String, List<Image>> getCommentEmojis() {
+        return commentEmojis;
+    }
+
+    public void setCommentEmojis(@Nonnull final Map<String, List<Image>> commentEmojis) {
+        this.commentEmojis = commentEmojis;
     }
 
     public String getUploaderName() {

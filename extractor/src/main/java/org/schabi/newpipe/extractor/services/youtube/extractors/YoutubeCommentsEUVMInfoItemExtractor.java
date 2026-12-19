@@ -12,7 +12,9 @@ import org.schabi.newpipe.extractor.utils.Utils;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import static org.schabi.newpipe.extractor.services.youtube.YoutubeDescriptionHelper.attributedDescriptionToHtml;
@@ -37,6 +39,8 @@ class YoutubeCommentsEUVMInfoItemExtractor implements CommentsInfoItemExtractor 
     @Nonnull
     private final JsonObject engagementToolbarStateEntityPayload;
     @Nonnull
+    private final JsonObject commentSurface;
+    @Nonnull
     private final String videoUrl;
     @Nonnull
     private final TimeAgoParser timeAgoParser;
@@ -44,14 +48,21 @@ class YoutubeCommentsEUVMInfoItemExtractor implements CommentsInfoItemExtractor 
     YoutubeCommentsEUVMInfoItemExtractor(
             @Nonnull final JsonObject commentViewModel,
             @Nullable final JsonObject commentRepliesRenderer,
-            @Nonnull final JsonObject commentEntityPayload,
-            @Nonnull final JsonObject engagementToolbarStateEntityPayload,
+            @Nonnull final Map<String, JsonObject> payloads,
             @Nonnull final String videoUrl,
-            @Nonnull final TimeAgoParser timeAgoParser) {
+            @Nonnull final TimeAgoParser timeAgoParser) throws ParsingException {
         this.commentViewModel = commentViewModel;
         this.commentRepliesRenderer = commentRepliesRenderer;
-        this.commentEntityPayload = commentEntityPayload;
-        this.engagementToolbarStateEntityPayload = engagementToolbarStateEntityPayload;
+        final JsonObject comment = payloads.get(commentViewModel.getString("commentKey", ""));
+        final JsonObject toolbar = payloads.get(commentViewModel.getString("toolbarStateKey", ""));
+        if (comment == null || toolbar == null) {
+            throw new ParsingException("Could not get comment entity payload mutation");
+        }
+        commentEntityPayload = comment.getObject("commentEntityPayload");
+        engagementToolbarStateEntityPayload =
+                toolbar.getObject("engagementToolbarStateEntityPayload");
+        commentSurface = payloads.getOrDefault(commentViewModel.getString("commentSurfaceKey", ""),
+                new JsonObject()).getObject("commentSurfaceEntityPayload");
         this.videoUrl = videoUrl;
         this.timeAgoParser = timeAgoParser;
     }
@@ -99,6 +110,42 @@ class YoutubeCommentsEUVMInfoItemExtractor implements CommentsInfoItemExtractor 
         return new Description(
                 attributedDescriptionToHtml(commentEntityPayload.getObject(PROPERTIES)
                         .getObject("content")), Description.HTML);
+    }
+
+    @Nonnull
+    @Override
+    public List<Image> getCommentImages() {
+        return getImagesFromThumbnailsArray(commentSurface.getObject("imageAttachmentViewModel")
+                .getObject("commentImageAttachmentViewModel").getObject("image")
+                .getArray("sources"));
+    }
+
+    @Nonnull
+    @Override
+    public Map<String, List<Image>> getCommentEmojis() {
+        final JsonObject content = commentEntityPayload.getObject(PROPERTIES).getObject("content");
+        final String text = content.getString("content", "");
+        final Map<String, List<Image>> emojis = new HashMap<>();
+        // Run offsets refer to the unescaped UTF-16 text, before links/styles become HTML.
+        for (final Object entry : content.getArray("attachmentRuns")) {
+            if (!(entry instanceof JsonObject)) {
+                continue;
+            }
+            final JsonObject run = (JsonObject) entry;
+            final int start = run.getInt("startIndex", 0);
+            final int length = run.getInt("length");
+            if (start < 0 || length < 3 || start > text.length() - length
+                    || text.charAt(start) != ':' || text.charAt(start + length - 1) != ':') {
+                continue;
+            }
+            final List<Image> sources = getImagesFromThumbnailsArray(run.getObject("element")
+                    .getObject("type").getObject("imageType").getObject("image")
+                    .getArray("sources"));
+            if (!sources.isEmpty()) {
+                emojis.put(text.substring(start, start + length), sources);
+            }
+        }
+        return emojis;
     }
 
     @Override
