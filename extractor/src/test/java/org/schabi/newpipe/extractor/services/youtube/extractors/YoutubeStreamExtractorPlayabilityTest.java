@@ -13,6 +13,33 @@ import java.util.List;
 
 class YoutubeStreamExtractorPlayabilityTest {
     @Test
+    void formatMetadataWithoutPlaybackUrlsDoesNotStopFallback() throws Exception {
+        final JsonObject data = JsonParser.object().from("{"
+                + "\"serverAbrStreamingUrl\":\"https://example.org/abr\","
+                + "\"adaptiveFormats\":[{\"itag\":140},{\"itag\":137,\"url\":\"\"}]}");
+
+        assertFalse(YoutubeStreamExtractor.hasPlayableFormats(data));
+        assertTrue(YoutubeStreamExtractor.hasOnlyFormatMetadata(data));
+        assertFalse(YoutubeStreamExtractor.hasOnlyFormatMetadata(null));
+        assertFalse(YoutubeStreamExtractor.hasOnlyFormatMetadata(new JsonObject()));
+        assertFalse(YoutubeStreamExtractor.hasPlayableFormats(null));
+        assertFalse(YoutubeStreamExtractor.hasPlayableFormats(new JsonObject()));
+    }
+
+    @Test
+    void directAndCipheredFormatsStopFallback() throws Exception {
+        for (final String key : List.of("formats", "adaptiveFormats")) {
+            for (final String field : List.of("url", "signatureCipher", "cipher")) {
+                final JsonObject data = JsonParser.object().from("{\"" + key
+                        + "\":[{\"itag\":139},{\"itag\":140,\"" + field + "\":\"link\"}]}");
+
+                assertTrue(YoutubeStreamExtractor.hasPlayableFormats(data), key + " " + field);
+                assertFalse(YoutubeStreamExtractor.hasOnlyFormatMetadata(data));
+            }
+        }
+    }
+
+    @Test
     void detectsCountryRestrictionInTopLevelReason() throws Exception {
         final JsonObject response = JsonParser.object().from("{"
                 + "\"playabilityStatus\":{"

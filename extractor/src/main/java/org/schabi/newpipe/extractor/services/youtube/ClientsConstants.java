@@ -21,6 +21,13 @@ final class ClientsConstants {
      */
     static final String WEB_HARDCODED_CLIENT_VERSION = "2.20260120.01.00";
 
+    // TVHTML5 (Tizen)
+    static final String TV_CLIENT_ID = "7";
+    static final String TV_CLIENT_NAME = "TVHTML5";
+    static final String TV_CLIENT_VERSION = "5.20260707";
+    static final String TV_USER_AGENT = "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) "
+            + "AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1";
+
     // WEB_REMIX (YouTube Music) client fields
 
     static final String WEB_REMIX_CLIENT_ID = "67";

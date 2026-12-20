@@ -139,6 +139,33 @@ public final class YoutubeStreamHelper {
                 getDownloader().postWithContentTypeJson(url, headers, body, localization)));
     }
 
+    @Nonnull
+    public static JsonObject getTvPlayerResponse(
+            @Nonnull final Localization localization,
+            @Nonnull final ContentCountry contentCountry,
+            @Nonnull final String videoId,
+            @Nonnull final String cpn,
+            @Nullable final String visitorData) throws IOException, ExtractionException {
+        final InnertubeClientRequestInfo info = InnertubeClientRequestInfo.ofTvClient();
+        final Map<String, List<String>> headers = new HashMap<>(getClientHeaders(
+                info.clientInfo.clientId, info.clientInfo.clientVersion));
+        headers.put("User-Agent", List.of(ClientsConstants.TV_USER_AGENT));
+        headers.putAll(getOriginReferrerHeaders("https://www.youtube.com"));
+        info.clientInfo.visitorData = visitorData != null ? visitorData
+                : YoutubeParsingHelper.getVisitorDataFromInnertube(info, localization,
+                        contentCountry, headers, YOUTUBEI_V1_URL, null, false);
+
+        final JsonBuilder<JsonObject> builder = prepareJsonBuilder(localization, contentCountry,
+                info, null);
+        addVideoIdCpnAndOkChecks(builder, videoId, cpn);
+        addPlaybackContext(builder, BASE_YT_DESKTOP_WATCH_URL + videoId,
+                YoutubeJavaScriptPlayerManager.getSignatureTimestamp(videoId));
+        final byte[] body = JsonWriter.string(builder.done()).getBytes(StandardCharsets.UTF_8);
+        final String url = YOUTUBEI_V1_URL + PLAYER + "?" + DISABLE_PRETTY_PRINT_PARAMETER;
+        return JsonUtils.toJsonObject(getValidJsonResponseBody(
+                getDownloader().postWithContentTypeJson(url, headers, body, localization)));
+    }
+
     public static JsonObject getAndroidPlayerResponse(
             @Nonnull final ContentCountry contentCountry,
             @Nonnull final Localization localization,

@@ -11,6 +11,20 @@ public final class JavaScript {
     @Nullable
     private static ScriptableObject cachedScope;
 
+    /** Optional host engine for large scripts. Return null to use Rhino. */
+    @FunctionalInterface
+    public interface CachedRunner {
+        @Nullable
+        String run(String code, String functionName, String... parameters);
+    }
+
+    @Nullable
+    private static CachedRunner cachedRunner;
+
+    public static synchronized void setCachedRunner(@Nullable final CachedRunner runner) {
+        cachedRunner = runner;
+    }
+
     private JavaScript() {
     }
 
@@ -58,6 +72,12 @@ public final class JavaScript {
     public static synchronized String runCached(final String code,
                                                 final String functionName,
                                                 final String... parameters) {
+        if (cachedRunner != null) {
+            final String result = cachedRunner.run(code, functionName, parameters);
+            if (result != null) {
+                return result;
+            }
+        }
         try (Context context = Context.enter()) {
             context.setInterpretedMode(true);
 

@@ -57,6 +57,7 @@ import org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException;
 import org.schabi.newpipe.extractor.exceptions.PaidContentException;
 import org.schabi.newpipe.extractor.exceptions.ParsingException;
 import org.schabi.newpipe.extractor.exceptions.PrivateContentException;
+import org.schabi.newpipe.extractor.exceptions.YoutubeMissingStreamUrlsException;
 import org.schabi.newpipe.extractor.exceptions.YoutubeMusicPremiumContentException;
 import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException;
 import org.schabi.newpipe.extractor.linkhandler.LinkHandler;
@@ -646,7 +647,7 @@ public class YoutubeStreamExtractor extends StreamExtractor {
         assertPageFetched();
 
         // There is no DASH manifest available with the iOS client.
-        // Prefer Android client, fall back to HTML5 (only set for age-restricted embed) and
+        // Prefer Android client, fall back to HTML5 (embedded or TV) and
         // finally to VISIONOS, the tokenless primary streaming client.
         return getManifestUrl(
                 "dash",
@@ -1084,7 +1085,16 @@ public class YoutubeStreamExtractor extends StreamExtractor {
             fetchAndroidClient(localization, contentCountry, videoId, androidPoTokenResult);
             ytLogStep("fetchAndroidClient", androidStart);
 
-            if (fetchIosClient && !hasPlayableFormats(androidStreamingData)) {
+            // Some videos get an unavailable response from VISIONOS and only format
+            // metadata from ANDROID. TVHTML5 can supply individual playback URLs in that case.
+            if (streamType == StreamType.VIDEO_STREAM && !hasPlayableFormats(html5StreamingData)
+                    && hasOnlyFormatMetadata(androidStreamingData)) {
+                fetchTvClient(localization, contentCountry, videoId,
+                        androidPoTokenResult == null ? null : androidPoTokenResult.visitorData);
+            }
+
+            if (fetchIosClient && !hasPlayableFormats(androidStreamingData)
+                    && !hasPlayableFormats(html5StreamingData)) {
                 final long iosStart = System.nanoTime();
                 final PoTokenResult iosPoTokenResult = noPoTokenProviderSet ? null
                         : poTokenProviderInstance.getIosClientPoToken(videoId);
@@ -1097,9 +1107,10 @@ public class YoutubeStreamExtractor extends StreamExtractor {
 
         nextResponse = waitForNextResponse(nextResponseTask);
 
-        // If no client returned any playable formats and at least one client reported an
-        // age-related LOGIN_REQUIRED status, surface it as an AgeRestrictedContentException
-        // so the UI can show a specific message instead of a generic parsing error.
+        checkPlayerResponses(videoId);
+    }
+
+    private void checkPlayerResponses(final String videoId) throws ExtractionException {
         final boolean anyFormats = hasPlayableFormats(html5StreamingData)
                 || hasPlayableFormats(androidStreamingData)
                 || hasPlayableFormats(visionOsStreamingData)
@@ -1119,6 +1130,8 @@ public class YoutubeStreamExtractor extends StreamExtractor {
                 + ",dash=" + manifestDiag(visionOsStreamingData, "dash") + "]"
                 + " ios[hls=" + manifestDiag(iosStreamingData, "hls")
                 + ",dash=" + manifestDiag(iosStreamingData, "dash") + "]");
+        // logPlayerResponse("visionOs", visionOsPlayerResponse);
+        // logPlayerResponse("android", androidPlayerResponse);
         if (!anyFormats
                 && (isAgeRestrictedPlayerResponse(playerResponse)
                     || isAgeRestrictedPlayerResponse(androidPlayerResponse)
@@ -1135,6 +1148,7 @@ public class YoutubeStreamExtractor extends StreamExtractor {
         if (!anyFormats
                 && (isLiveStreamOfflinePlayerResponse(playerResponse)
                     || isLiveStreamOfflinePlayerResponse(androidPlayerResponse)
+                    || isLiveStreamOfflinePlayerResponse(visionOsPlayerResponse)
                     || isLiveStreamOfflinePlayerResponse(androidVrPlayerResponse)
                     || isLiveStreamOfflinePlayerResponse(iosPlayerResponse))) {
             throw new ContentNotYetAvailableException(
@@ -1153,6 +1167,15 @@ public class YoutubeStreamExtractor extends StreamExtractor {
             throw new GeographicRestrictionException(
                     "This video is not available in the client's country",
                     getAvailableCountries(playerResponse));
+        }
+
+        // A generic "unavailable" response from one client does not mean the video was
+        // removed when another client provided formats but omitted their playback URLs.
+        if (!anyFormats && (hasOnlyFormatMetadata(androidStreamingData)
+                || hasOnlyFormatMetadata(visionOsStreamingData)
+                || hasOnlyFormatMetadata(html5StreamingData)
+                || hasOnlyFormatMetadata(iosStreamingData))) {
+            throw new YoutubeMissingStreamUrlsException();
         }
 
         // If no client returned any playable formats and at least one client reported an
@@ -1277,6 +1300,20 @@ public class YoutubeStreamExtractor extends StreamExtractor {
         ytLog("timing +" + totalMs + "ms step=" + step + " durationMs=" + stepMs);
     }
 
+    @SuppressWarnings("unused")
+    private static void logPlayerResponse(final String client, final JsonObject response) {
+        if (response == null) {
+            return;
+        }
+        final JsonObject status = response.getObject(PLAYABILITY_STATUS);
+        final JsonObject data = response.getObject(STREAMING_DATA);
+        ytLog("playerResponse client=" + client + " status=" + status.getString("status")
+                + " reason=" + status.getString("reason")
+                + " direct=" + hasPlayableFormats(data)
+                + " dataKeys=" + data.keySet()
+                + " sabr=" + !isNullOrEmpty(data.getString("serverAbrStreamingUrl")));
+    }
+
     private static String streamingDataDiag(final JsonObject streamingData, final String key) {
         if (streamingData == null) {
             return "NULL";
@@ -1361,12 +1398,28 @@ public class YoutubeStreamExtractor extends StreamExtractor {
                 .collect(Collectors.toList());
     }
 
-    private static boolean hasPlayableFormats(final JsonObject streamingData) {
+    static boolean hasOnlyFormatMetadata(@Nullable final JsonObject data) {
+        return data != null && (!data.getArray(FORMATS).isEmpty()
+                || !data.getArray(ADAPTIVE_FORMATS).isEmpty()) && !hasPlayableFormats(data);
+    }
+
+    static boolean hasPlayableFormats(@Nullable final JsonObject streamingData) {
         if (streamingData == null) {
             return false;
         }
-        return streamingData.getArray("formats").size() > 0
-                || streamingData.getArray("adaptiveFormats").size() > 0;
+        for (final String key : List.of(FORMATS, ADAPTIVE_FORMATS)) {
+            for (final Object entry : streamingData.getArray(key)) {
+                if (entry instanceof JsonObject) {
+                    final JsonObject format = (JsonObject) entry;
+                    if (!isNullOrEmpty(format.getString("url"))
+                            || !isNullOrEmpty(format.getString(CIPHER))
+                            || !isNullOrEmpty(format.getString(SIGNATURE_CIPHER))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean isAgeRestrictedPlayerResponse(final JsonObject response) {
@@ -1561,6 +1614,29 @@ public class YoutubeStreamExtractor extends StreamExtractor {
         if (webEmbedPoTokenResult != null) {
             html5StreamingUrlsPoToken = webEmbedPoTokenResult.streamingDataPoToken;
         }
+    }
+
+    private void fetchTvClient(final Localization localization, final ContentCountry country,
+                               final String videoId, @Nullable final String visitorData) {
+        final long start = System.nanoTime();
+        try {
+            final String cpn = generateContentPlaybackNonce();
+            final JsonObject response = YoutubeStreamHelper.getTvPlayerResponse(
+                    localization, country, videoId, cpn, visitorData);
+            final JsonObject data = response.getObject(STREAMING_DATA);
+            if (!isPlayerResponseNotValid(response, videoId)
+                    && "OK".equals(response.getObject(PLAYABILITY_STATUS).getString("status"))
+                    && hasPlayableFormats(data)) {
+                // Use the existing HTML5 stream path, keeping WEB metadata and captions.
+                html5StreamingData = data;
+                html5Cpn = cpn;
+                html5StreamingUrlsPoToken = null;
+            }
+        } catch (final IOException | ExtractionException e) {
+            // An optional client failure must not mask a more specific playability error.
+            ytLog("fetchTvClient.failed " + e.getClass().getSimpleName());
+        }
+        ytLogStep("fetchTvClient", start);
     }
 
     private void fetchAndroidClient(@Nonnull final Localization localization,
@@ -1828,8 +1904,7 @@ public class YoutubeStreamExtractor extends StreamExtractor {
 
             The androidStreamingData is used as a fallback (requires poToken).
 
-            The html5StreamingData is only set for age-restricted content (from the
-            WEB_EMBEDDED_PLAYER client) and is used as a further fallback.
+            The html5StreamingData comes from WEB_EMBEDDED_PLAYER or the TVHTML5 fallback.
 
             As iOS streaming data is affected by poTokens and not passing them should lead
             to 403 responses, it should be used as the last resort.

@@ -119,6 +119,14 @@ public final class InnertubeClientRequestInfo {
     }
 
     @Nonnull
+    static InnertubeClientRequestInfo ofTvClient() {
+        return new InnertubeClientRequestInfo(
+                new ClientInfo(ClientsConstants.TV_CLIENT_NAME, ClientsConstants.TV_CLIENT_VERSION,
+                        ClientsConstants.TV_CLIENT_ID, WATCH_CLIENT_SCREEN, null),
+                new DeviceInfo("TV", "Samsung", "UKS9800", "Tizen", "2.4.0", -1));
+    }
+
+    @Nonnull
     public static InnertubeClientRequestInfo ofWebEmbeddedPlayerClient() {
         return new InnertubeClientRequestInfo(
                 new InnertubeClientRequestInfo.ClientInfo(WEB_EMBEDDED_CLIENT_NAME,
